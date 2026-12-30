@@ -104,7 +104,6 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 20px 90p
   <div class="header-actions">
     <span id="acct"></span>
     <button id="postBtn" class="primary" hidden>Post a listing</button>
-    <button id="registerBtn" hidden>Register</button>
     <button id="loginBtn" class="primary">Sign in</button>
     <button id="logoutBtn" hidden>Sign out</button>
   </div>
@@ -197,7 +196,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:20px 20px 90p
 
 <script>
 "use strict";
-const BUSINESS_WA = "14155238886";
+const BUSINESS_WA = "14125548232";
 const state = { tab: "all", me: null, listings: [], reg: false, loading: true };
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
@@ -212,8 +211,11 @@ async function api(path, method = "GET", body) {
     opts.body = JSON.stringify(body);
   }
   const r = await fetch(path, opts);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "Something went wrong");
+  let data = {};
+  try { data = await r.json(); } catch (_) { /* non-JSON body */ }
+  if (!r.ok) {
+    throw new Error(data.error || `Request failed (${r.status})`);
+  }
   return data;
 }
 
@@ -221,7 +223,6 @@ function updateHeader() {
   const loggedIn = !!state.me;
   $("acct").textContent = loggedIn ? "Hi, " + state.me.name : "";
   $("postBtn").hidden = !loggedIn;
-  $("registerBtn").hidden = loggedIn;
   $("loginBtn").hidden = loggedIn;
   $("logoutBtn").hidden = !loggedIn;
   $("hint").textContent = loggedIn
@@ -306,20 +307,33 @@ function openAuth(register) {
   $("nameWrap").hidden = !register;
   $("aErr").textContent = "";
   $("aPw").value = "";
+  $("aName").value = "";
   $("aPw").autocomplete = register ? "new-password" : "current-password";
   $("authDlg").showModal();
   setTimeout(() => (register ? $("aName") : $("aEmail")).focus(), 30);
 }
 
 async function submitAuth() {
+  $("aErr").textContent = "";
   const body = { email: $("aEmail").value.trim(), password: $("aPw").value };
   if (state.reg) body.name = $("aName").value.trim();
+  if (!body.email || !body.password) {
+    $("aErr").textContent = "Enter your email and password.";
+    return;
+  }
+  if (state.reg && !body.name) {
+    $("aErr").textContent = "Enter your name.";
+    return;
+  }
   try {
-    const data = await api(state.reg ? "/api/register" : "/api/login", "POST", body);
+    const data = await api(
+      state.reg ? "/api/register" : "/api/login", "POST", body
+    );
     state.me = data.user;
     $("authDlg").close();
     $("aPw").value = "";
     $("aErr").textContent = "";
+    await loadMe();
     await load();
   } catch (e) {
     $("aErr").textContent = e.message;
@@ -370,7 +384,6 @@ function openContact(listing) {
 }
 
 $("loginBtn").onclick = () => openAuth(false);
-$("registerBtn").onclick = () => openAuth(true);
 $("postBtn").onclick = openPost;
 $("logoutBtn").onclick = async () => {
   try { await api("/api/logout", "POST", {}); } catch (e) {}
